@@ -30,7 +30,7 @@ Backend REST API for **PizzaHub**, a role-based pizza ordering and delivery plat
 - **Runtime**: Node.js, Express.js
 - **Language**: TypeScript
 - **Database**: MongoDB with Mongoose ODM
-- **Authentication**: Firebase Admin SDK (`firebase-admin`), Better Auth, JSON Web Token (`jsonwebtoken`), BcryptJS
+- **Authentication**: Firebase Admin SDK (`firebase-admin`), JSON Web Token (`jsonwebtoken`), BcryptJS (`bcryptjs`)
 - **Payments**: Stripe SDK (`stripe`)
 - **File Handling**: Multer
 - **Email**: Nodemailer

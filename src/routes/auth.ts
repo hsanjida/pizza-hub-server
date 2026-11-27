@@ -1,34 +1,19 @@
 import { Router, Request, Response } from 'express';
-import { auth } from '../config/auth';
-import { isFirebaseConfigured, verifyFirebaseToken } from '../config/firebase';
-import { toNodeHandler } from 'better-auth/node';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { User } from '../models/User';
+import { isFirebaseConfigured, verifyFirebaseToken } from '../config/firebase';
 import { verifyToken } from '../middleware/auth';
 
 const router = Router();
 
-// Mount Better Auth handler for all /api/auth/* routes
-router.all('/*', (req, res, next) => {
-  const customPaths = ['/register', '/login', '/firebase', '/me', '/token'];
-  const path = req.path;
-  if (customPaths.some((p) => path === p)) {
-    return next();
-  }
-
-  const handler = toNodeHandler(auth);
-  return handler(req, res);
-});
-
 const signUserJwt = (userId: string, email: string, role: string) => {
-  const jwtSecret = process.env.JWT_SECRET;
-  if (!jwtSecret) {
-    throw new Error('JWT secret not configured');
-  }
+  const jwtSecret = process.env.JWT_SECRET || 'pizzahub-secret-key-12345';
   return jwt.sign({ userId, email, role }, jwtSecret, { expiresIn: '7d' });
 };
 
-// POST /api/auth/register - Custom registration that sets role
+// POST /api/auth/register - Standard email/password registration
 router.post('/register', async (req: Request, res: Response): Promise<void> => {
   try {
     const { name, email, password, role, businessName, image } = req.body;
@@ -61,36 +46,40 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const result = await auth.api.signUpEmail({
-      body: {
-        name,
-        email,
-        password,
-        image: image || undefined,
-        role: userRole,
-        businessName: userRole === 'vendor' ? businessName : undefined,
-      },
-    });
-
-    if (!result) {
-      res.status(400).json({ success: false, message: 'Registration failed' });
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    if (existingUser) {
+      res.status(400).json({ success: false, message: 'An account with this email already exists' });
       return;
     }
 
-    const token = signUserJwt(result.user.id, result.user.email, userRole);
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    const newUser = await User.create({
+      name,
+      email: email.toLowerCase(),
+      password: hashedPassword,
+      image: image || undefined,
+      role: userRole,
+      businessName: userRole === 'vendor' ? businessName : undefined,
+      subscriptionPlan: 'free',
+      isBlocked: false,
+    });
+
+    const token = signUserJwt(newUser._id.toString(), newUser.email, userRole);
 
     res.status(201).json({
       success: true,
       message: 'Registration successful',
       user: {
-        id: result.user.id,
-        name: result.user.name,
-        email: result.user.email,
-        image: result.user.image,
+        id: newUser._id.toString(),
+        name: newUser.name,
+        email: newUser.email,
+        image: newUser.image,
         role: userRole,
         isBlocked: false,
-        businessName: userRole === 'vendor' ? businessName : undefined,
-        subscriptionPlan: 'free',
+        businessName: newUser.businessName,
+        subscriptionPlan: newUser.subscriptionPlan,
       },
       token,
     });
@@ -103,7 +92,7 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-// POST /api/auth/login - Email & password login returning JWT + user
+// POST /api/auth/login - Standard email & password login
 router.post('/login', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
@@ -113,48 +102,39 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const result = await auth.api.signInEmail({
-      body: { email, password },
-    });
-
-    if (!result || !result.user) {
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user || !user.password) {
       res.status(401).json({ success: false, message: 'Invalid email or password' });
       return;
     }
 
-    const db = mongoose.connection.db;
-    if (!db) {
-      res.status(500).json({ success: false, message: 'Database not connected' });
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      res.status(401).json({ success: false, message: 'Invalid email or password' });
       return;
     }
 
-    const dbUser = await db.collection('user').findOne({ email: result.user.email });
-    if (!dbUser) {
-      res.status(404).json({ success: false, message: 'User not found' });
-      return;
-    }
-
-    if (dbUser.isBlocked) {
+    if (user.isBlocked) {
       res.status(403).json({ success: false, message: 'Your account has been blocked by an administrator' });
       return;
     }
 
-    const role = dbUser.role || 'customer';
-    const token = signUserJwt(dbUser._id.toString(), dbUser.email, role);
+    const role = user.role || 'customer';
+    const token = signUserJwt(user._id.toString(), user.email, role);
 
     res.json({
       success: true,
       message: 'Login successful',
       user: {
-        id: dbUser._id.toString(),
-        name: dbUser.name,
-        email: dbUser.email,
-        image: dbUser.image,
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        image: user.image,
         role,
-        isBlocked: dbUser.isBlocked || false,
-        businessName: dbUser.businessName,
-        subscriptionPlan: dbUser.subscriptionPlan || 'free',
-        subscriptionExpiresAt: dbUser.subscriptionExpiresAt,
+        isBlocked: user.isBlocked,
+        businessName: user.businessName,
+        subscriptionPlan: user.subscriptionPlan,
+        subscriptionExpiresAt: user.subscriptionExpiresAt,
       },
       token,
     });
@@ -167,7 +147,7 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-// POST /api/auth/firebase - Authenticate with Firebase ID Token
+// POST /api/auth/firebase - Exclusive Google / Firebase Auth handler
 router.post('/firebase', async (req: Request, res: Response): Promise<void> => {
   try {
     const { idToken, role, businessName } = req.body;
@@ -190,20 +170,14 @@ router.post('/firebase', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const db = mongoose.connection.db;
-    if (!db) {
-      res.status(500).json({ success: false, message: 'Database not connected' });
-      return;
-    }
+    let user = await User.findOne({ email: email.toLowerCase() });
 
-    let dbUser = await db.collection('user').findOne({ email });
-
-    if (!dbUser) {
-      // Only allow customer or vendor during public registration
+    if (!user) {
+      // First-time Firebase login creates user
       const userRole = role === 'vendor' ? 'vendor' : 'customer';
-      const newUser = {
+      user = await User.create({
         name: name || email.split('@')[0],
-        email,
+        email: email.toLowerCase(),
         emailVerified: true,
         image: picture || undefined,
         firebaseUid: uid,
@@ -211,34 +185,35 @@ router.post('/firebase', async (req: Request, res: Response): Promise<void> => {
         isBlocked: false,
         businessName: userRole === 'vendor' ? (businessName || `${name || 'My'} Pizza Shop`) : undefined,
         subscriptionPlan: 'free',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      const insertRes = await db.collection('user').insertOne(newUser);
-      dbUser = { _id: insertRes.insertedId, ...newUser };
+      });
+    } else if (!user.firebaseUid) {
+      // Link existing user to Firebase UID if previously registered via email
+      user.firebaseUid = uid;
+      if (picture && !user.image) user.image = picture;
+      await user.save();
     }
 
-    if (dbUser.isBlocked) {
+    if (user.isBlocked) {
       res.status(403).json({ success: false, message: 'Your account has been blocked by an administrator' });
       return;
     }
 
-    const userRole = dbUser.role || 'customer';
-    const token = signUserJwt(dbUser._id.toString(), dbUser.email, userRole);
+    const userRole = user.role || 'customer';
+    const token = signUserJwt(user._id.toString(), user.email, userRole);
 
     res.json({
       success: true,
       message: 'Firebase authentication successful',
       user: {
-        id: dbUser._id.toString(),
-        name: dbUser.name,
-        email: dbUser.email,
-        image: dbUser.image,
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        image: user.image,
         role: userRole,
-        isBlocked: dbUser.isBlocked || false,
-        businessName: dbUser.businessName,
-        subscriptionPlan: dbUser.subscriptionPlan || 'free',
-        subscriptionExpiresAt: dbUser.subscriptionExpiresAt,
+        isBlocked: user.isBlocked,
+        businessName: user.businessName,
+        subscriptionPlan: user.subscriptionPlan,
+        subscriptionExpiresAt: user.subscriptionExpiresAt,
       },
       token,
     });
@@ -251,7 +226,7 @@ router.post('/firebase', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-// GET /api/auth/me - Get current user info
+// GET /api/auth/me - Get current user info from JWT
 router.get('/me', verifyToken, async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -259,16 +234,7 @@ router.get('/me', verifyToken, async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const db = mongoose.connection.db;
-    if (!db) {
-      res.status(500).json({ success: false, message: 'Database not connected' });
-      return;
-    }
-
-    const user = await db.collection('user').findOne({
-      _id: new mongoose.Types.ObjectId(req.user.userId),
-    });
-
+    const user = await User.findById(req.user.userId);
     if (!user) {
       res.status(404).json({ success: false, message: 'User not found' });
       return;
@@ -286,10 +252,10 @@ router.get('/me', verifyToken, async (req: Request, res: Response): Promise<void
         name: user.name,
         email: user.email,
         image: user.image,
-        role: user.role || 'customer',
-        isBlocked: user.isBlocked || false,
+        role: user.role,
+        isBlocked: user.isBlocked,
         businessName: user.businessName,
-        subscriptionPlan: user.subscriptionPlan || 'free',
+        subscriptionPlan: user.subscriptionPlan,
         subscriptionExpiresAt: user.subscriptionExpiresAt,
         createdAt: user.createdAt,
       },
@@ -300,7 +266,7 @@ router.get('/me', verifyToken, async (req: Request, res: Response): Promise<void
   }
 });
 
-// GET /api/auth/token - Generate JWT token for authenticated user
+// GET /api/auth/token - Refresh token for current user
 router.get('/token', verifyToken, async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -308,22 +274,13 @@ router.get('/token', verifyToken, async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const db = mongoose.connection.db;
-    if (!db) {
-      res.status(500).json({ success: false, message: 'Database not connected' });
-      return;
-    }
-
-    const user = await db.collection('user').findOne({
-      _id: new mongoose.Types.ObjectId(req.user.userId),
-    });
-
+    const user = await User.findById(req.user.userId);
     if (!user) {
       res.status(404).json({ success: false, message: 'User not found' });
       return;
     }
 
-    const token = signUserJwt(user._id.toString(), user.email, user.role || 'customer');
+    const token = signUserJwt(user._id.toString(), user.email, user.role);
     res.json({ success: true, token });
   } catch (error: any) {
     console.error('Token generation error:', error);
