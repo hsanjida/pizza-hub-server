@@ -17,8 +17,10 @@ import favoriteRoutes from './routes/favorites';
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Connect to MongoDB
-connectDB();
+// Connect to MongoDB on startup when not running in Vercel serverless
+if (!process.env.VERCEL) {
+  connectDB();
+}
 
 // CORS configuration supporting multiple origins, regex for vercel.app, and localhost
 const allowedOrigins = [
@@ -70,7 +72,11 @@ app.use('/api/stripe', stripeRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/favorites', favoriteRoutes);
 
-// Health check
+// Root & Health check
+app.get('/', (_req, res) => {
+  res.json({ status: 'ok', message: 'PizzaHub API is running' });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', message: 'PizzaHub API is running' });
 });
@@ -84,7 +90,7 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   });
 });
 
-if (process.env.NODE_ENV !== 'production' || !process.env.VERCEL) {
+if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
   app.listen(PORT, () => {
     console.log(`🍕 PizzaHub server running on port ${PORT}`);
   });

@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import stripe from '../config/stripe';
+import { getStripe } from '../config/stripe';
 import { verifyToken, verifyRole } from '../middleware/auth';
 import Transaction from '../models/Transaction';
 import mongoose from 'mongoose';
@@ -42,6 +42,7 @@ router.post('/create-checkout-session', verifyToken, verifyRole('vendor'), async
       return;
     }
 
+    const stripe = getStripe();
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       mode: 'payment',
@@ -89,6 +90,7 @@ router.post('/webhook', async (req: Request, res: Response): Promise<void> => {
   let event;
 
   try {
+    const stripe = getStripe();
     event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
     console.error('Webhook signature verification failed:', err.message);
