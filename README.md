@@ -5,8 +5,8 @@ PizzaHub connects customers in Dhaka with neighborhood pizzerias. This Express A
 | Submission link | Value |
 | --- | --- |
 | Live site | Add the production client URL after deployment |
-| Client GitHub repository | Add the GitHub URL after publishing the client repository |
-| Server GitHub repository | Add the GitHub URL after publishing this repository |
+| Client GitHub repository | [pizza-hub-client](https://github.com/hsanjida/pizza-hub-client) |
+| Server GitHub repository | [pizza-hub-server](https://github.com/hsanjida/pizza-hub-server) |
 
 ## Features and stack
 
