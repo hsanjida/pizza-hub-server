@@ -6,7 +6,11 @@ I built the PizzaHub API to connect customers in Dhaka with neighborhood pizza v
 
 - [PizzaHub website](https://pizza-hub-client-mu.vercel.app/)
 - [Live API](https://pizza-hub-server-ten.vercel.app/)
-- [Client repository](https://github.com/hsanjida/pizza-hub-client)
+
+## GitHub repositories
+
+- [PizzaHub client](https://github.com/hsanjida/pizza-hub-client)
+- [PizzaHub server](https://github.com/hsanjida/pizza-hub-server)
 
 ## Features
 
