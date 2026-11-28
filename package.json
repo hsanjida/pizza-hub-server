@@ -1,0 +1,1 @@
+{"name":"pizzahub-server","private":true,"type":"module","engines":{"node":"22.x"},"scripts":{"dev":"node --watch index.js","start":"node index.js","seed":"node seed.js","check":"node --check index.js"},"dependencies":{"better-auth":"^1.4.0","dotenv":"^17.2.0","express":"^5.1.0","jose":"^6.1.0","mongodb":"^6.20.0","multer":"^2.0.2","stripe":"^19.0.0","zod":"^4.1.0"}}
