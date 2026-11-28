@@ -2,12 +2,11 @@
 
 I built the PizzaHub API to connect customers in Dhaka with neighborhood pizza vendors. It handles authentication, restaurant profiles, menu moderation, scheduled delivery orders, and Premium vendor billing.
 
-## Project links
+## Live project
 
+- [PizzaHub website](https://pizza-hub-client-mu.vercel.app/)
+- [Live API](https://pizza-hub-server-ten.vercel.app/)
 - [Client repository](https://github.com/hsanjida/pizza-hub-client)
-- [Server repository](https://github.com/hsanjida/pizza-hub-server)
-
-The public site URL will be added after deployment.
 
 ## Features
 
@@ -51,6 +50,12 @@ I keep live credentials in the local server environment or Vercel environment se
 
 ## Implementation notes
 
+| Public endpoint | Purpose |
+| --- | --- |
+| [`GET /api/health`](https://pizza-hub-server-ten.vercel.app/api/health) | Confirms the API is running. |
+| [`GET /api/menu`](https://pizza-hub-server-ten.vercel.app/api/menu) | Reads approved and available menu items from MongoDB. |
+| [`GET /api/categories`](https://pizza-hub-server-ten.vercel.app/api/categories) | Lists the six menu categories. |
+
 The public catalog accepts `q`, `category`, `location`, and `sort` on `GET /api/menu`. Search matches names and descriptions case-insensitively, location matches a substring, and price sorting accepts `price-asc` or `price-desc`. The default sort prioritizes Premium vendors.
 
 The API issues a 10-minute JWT from the Better Auth session. Protected routes verify its signature, expiry, issuer, audience, and session binding. They then reload role and block status from MongoDB. Private records are scoped to the authenticated account.
@@ -59,7 +64,7 @@ Stripe Checkout handles vendor upgrades. The server grants Premium after a signe
 
 ## Deployment and testing
 
-The API is configured as a separate Express project on Vercel. The Next.js client points its `API_ORIGIN` to the API deployment. For Google OAuth, the callback uses the deployed client domain. Stripe sends its events directly to the deployed API.
+I deploy the Express API and Next.js client as separate Vercel projects. The client uses `https://pizza-hub-server-ten.vercel.app` as `API_ORIGIN`. The server uses `https://pizza-hub-client-mu.vercel.app` for both `CLIENT_URL` and `BETTER_AUTH_URL`. Google returns through the client, while Stripe sends events directly to the API.
 
 The integration suite uses a uniquely named temporary MongoDB database and checks authentication, role restrictions, webhook signatures, menu approval, order ownership, duplicate orders, reviews, favorites, and blocking.
 
