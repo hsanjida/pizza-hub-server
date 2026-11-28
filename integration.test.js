@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
+import Stripe from 'stripe';
 import 'dotenv/config';
 
 test('PizzaHub role checks, publication, orders, reviews and blocking', { skip: !process.env.TEST_MONGODB_URI }, async () => {
@@ -13,6 +14,8 @@ test('PizzaHub role checks, publication, orders, reviews and blocking', { skip: 
   process.env.BETTER_AUTH_SECRET = randomUUID() + randomUUID();
   process.env.CLIENT_URL = 'http://localhost:3000';
   process.env.BETTER_AUTH_URL = process.env.CLIENT_URL;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_local_verification';
+  process.env.STRIPE_WEBHOOK_SECRET = randomUUID() + randomUUID();
   const { default: app } = await import('./index.js');
   const { db, mongo, users } = await import('./db.js');
   const server = app.listen(0, '127.0.0.1');
@@ -30,7 +33,7 @@ test('PizzaHub role checks, publication, orders, reviews and blocking', { skip: 
     return { data, cookies: response.headers.getSetCookie() };
   }
   async function register(name, role) {
-    const email = name + '@example.com';
+    const email = name.toLowerCase().replaceAll(' ', '-') + '@example.com';
     const created = await call('/register', 200, { method: 'POST', body: { name, role, email, password } });
     const actor = { cookie: created.cookies[0].split(';')[0] };
     const signed = await call('/session/token', 200, { actor });
@@ -38,6 +41,15 @@ test('PizzaHub role checks, publication, orders, reviews and blocking', { skip: 
     return { ...actor, ...signed.data, email };
   }
   try {
+    const webhookBody = JSON.stringify({ type: 'test.event', data: { object: {} } });
+    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+    const validSignature = stripe.webhooks.generateTestHeaderString({ payload: webhookBody, secret: process.env.STRIPE_WEBHOOK_SECRET });
+    for (const [signature, status] of [['invalid', 400], [validSignature, 200]]) {
+      const response = await fetch(base + '/stripe/webhook', { method: 'POST', body: webhookBody,
+        headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature } });
+      assert.equal(response.status, status);
+    }
+
     const customer = await register('Customer', 'customer');
     const vendor = await register('Vendor', 'vendor');
     const other = await register('Other Vendor', 'vendor');
@@ -99,3 +111,5 @@ test('PizzaHub role checks, publication, orders, reviews and blocking', { skip: 
     try { await db.dropDatabase(); } finally { await mongo.close(); }
   }
 });
+
+
