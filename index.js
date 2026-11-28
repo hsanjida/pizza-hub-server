@@ -1,8 +1,8 @@
 import express from 'express';
 import { ZodError } from 'zod';
 import { toNodeHandler } from 'better-auth/node';
-import { MongoError, MongoNetworkError, MongoServerSelectionError } from 'mongodb';
-import { auth, categories, origin } from './db.js';
+import { MongoError, MongoNetworkError, MongoServerSelectionError, MongoTopologyClosedError } from 'mongodb';
+import { auth, categories, mongo, origin } from './db.js';
 import { accounts } from './accounts.js';
 import { menu } from './menu.js';
 import { orderRoutes } from './orders.js';
@@ -37,6 +37,12 @@ app.get('/api/config', (req, res) => {
   res.json({ google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
 });
 
+app.use('/api', async (req, res, next) => {
+  // The driver reuses a healthy topology and reopens a closed one before the route accesses MongoDB.
+  await mongo.connect();
+  next();
+});
+
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), webhook);
 app.all('/api/auth/{*path}', toNodeHandler(auth));
 app.use(express.json({ limit: '64kb' }));
@@ -58,7 +64,7 @@ app.use((error, req, res, next) => {
     const code = !process.env.MONGODB_URI ? 'DATABASE_NOT_CONFIGURED'
       : dnsFailure ? 'DATABASE_DNS'
       : error.code === 18 || error.code === 8000 ? 'DATABASE_AUTH'
-      : error instanceof MongoServerSelectionError || error instanceof MongoNetworkError ? 'DATABASE_NETWORK'
+      : error instanceof MongoServerSelectionError || error instanceof MongoNetworkError || error instanceof MongoTopologyClosedError ? 'DATABASE_NETWORK'
       : 'DATABASE_ERROR';
     console.error('MongoDB request failed', { code, name: error.name, detail });
     return res.status(503).json({ code, message: 'PizzaHub could not connect to its database. Try again shortly.' });
