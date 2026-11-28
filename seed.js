@@ -30,16 +30,17 @@ try {
     ['Garlic Bread Bites', 4, 260, 2, 'garlic', 'Golden toasted bread with fragrant garlic, herbs and a generous brushing of butter.'],
     ['House Citrus Cooler', 5, 190, 2, 'lemonade', 'Fresh citrus, chilled soda and a crisp finish. A refreshing match for any slice.'],
   ];
-  for (const [itemName, category, price, index, photo, description] of recipes) {
+  for (const [position, [itemName, category, price, index, photo, description]] of recipes.entries()) {
     const vendor = vendors[index];
     await items.updateOne({ vendorId: vendor._id, itemName }, { $setOnInsert: {
       vendorId: vendor._id, itemName, category: categories[category], price, location: vendor.businessLocation,
-      description, images: ['/food/' + photo + '.jpg', ...(category < 4 ? ['/food/hero.jpg'] : [])],
-      status: 'approved', createdAt: new Date(),
+      description, images: ['/food/' + photo + '.jpg', ...(category < 4 ? ['/food/' + photo + '-detail.jpg'] : [])],
+      status: 'approved', createdAt: new Date(Date.now() - position * 1000),
     } }, { upsert: true });
   }
   console.log('Admin and six featured items provisioned.');
 } finally {
   await mongo.close();
 }
+
 
