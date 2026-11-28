@@ -1,7 +1,8 @@
 import express from 'express';
 import { ZodError } from 'zod';
 import { toNodeHandler } from 'better-auth/node';
-import { auth, categories, ensureIndexes, origin } from './db.js';
+import { MongoError, MongoNetworkError, MongoServerSelectionError } from 'mongodb';
+import { auth, categories, origin } from './db.js';
 import { accounts } from './accounts.js';
 import { menu } from './menu.js';
 import { orderRoutes } from './orders.js';
@@ -31,7 +32,11 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use('/api', async (req, res, next) => { await ensureIndexes(); next(); });
+app.get('/api/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
+});
+
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), webhook);
 app.all('/api/auth/{*path}', toNodeHandler(auth));
 app.use(express.json({ limit: '64kb' }));
@@ -47,6 +52,17 @@ app.use((error, req, res, next) => {
   }
   if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: 'Your image must be under 3 MB.' });
   if (error.code === 11000) return res.status(409).json({ message: 'A record with these details already exists.' });
+  const dnsFailure = error.syscall === 'querySrv' || error.syscall === 'queryTxt';
+  if (dnsFailure || error instanceof MongoError) {
+    const detail = error.cause?.code ?? error.code ?? error.codeName;
+    const code = !process.env.MONGODB_URI ? 'DATABASE_NOT_CONFIGURED'
+      : dnsFailure ? 'DATABASE_DNS'
+      : error.code === 18 || error.code === 8000 ? 'DATABASE_AUTH'
+      : error instanceof MongoServerSelectionError || error instanceof MongoNetworkError ? 'DATABASE_NETWORK'
+      : 'DATABASE_ERROR';
+    console.error('MongoDB request failed', { code, name: error.name, detail });
+    return res.status(503).json({ code, message: 'PizzaHub could not connect to its database. Try again shortly.' });
+  }
   const status = typeof error.statusCode === 'number' ? error.statusCode : typeof error.status === 'number' ? error.status : 500;
   if (status >= 500) console.error(error.name, error.code || status);
   res.status(status).json({ message: status === 500 ? 'The service could not complete your request. Try again.' : error.body?.message || error.message });

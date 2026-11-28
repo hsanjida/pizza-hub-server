@@ -27,7 +27,6 @@ accounts.post('/register', async (req, res) => {
 });
 
 accounts.get('/session/token', issueToken);
-accounts.get('/config', (req, res) => res.json({ google: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) }));
 accounts.get('/profile', guard(), (req, res) => res.json(publicUser(req.user)));
 accounts.patch('/profile', guard(), async (req, res) => {
   const { name, image, phone, ...business } = profileFields.parse(req.body);

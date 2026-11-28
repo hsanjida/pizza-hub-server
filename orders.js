@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { approvedItem, vendorSummary } from './menu.js';
-import { items, orders, users } from './db.js';
+import { ensureIndexes, items, orders, users } from './db.js';
 import { fail, guard, id } from './security.js';
 
 export const orderRoutes = Router();
@@ -18,6 +18,7 @@ orderRoutes.post('/orders/:itemId', guard('customer'), async (req, res) => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (body.deliveryDate < today) fail(400, 'Choose today or a future delivery date.');
   const createdAt = new Date();
+  await ensureIndexes();
   try {
     const result = await orders.insertOne({
       ...body, itemId: item._id, vendorId: item.vendorId, customerId: req.user._id, active: true,

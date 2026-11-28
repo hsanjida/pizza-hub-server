@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { fail, guard, id } from './security.js';
-import { items, mongo, origin, premium, transactions, users } from './db.js';
+import { ensureIndexes, items, mongo, origin, premium, transactions, users } from './db.js';
 
 function stripe() {
   if (!process.env.STRIPE_SECRET_KEY) fail(503, 'Stripe is not configured.');
@@ -82,6 +82,7 @@ export async function webhook(req, res) {
     : undefined;
   const revoke = ['canceled', 'unpaid', 'incomplete_expired', 'paused'].includes(sub.status);
 
+  await ensureIndexes();
   await mongo.withSession(session => session.withTransaction(async () => {
     const vendor = await users.findOneAndUpdate({ _id: vendorId, stripeCustomerId, role: 'vendor' }, { $inc: { billingRevision: 1 } }, { session });
     if (!vendor) return;
